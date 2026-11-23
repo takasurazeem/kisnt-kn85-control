@@ -1,0 +1,39 @@
+name: build
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - run: uv sync --all-groups
+      - run: uv run pytest -q
+      - name: Build
+        working-directory: packaging
+        run: uv run pyinstaller --noconfirm --distpath ../dist --workpath ../build kisnt-control.spec
+      - name: Archive (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          cp packaging/linux/* dist/KisntControl/
+          tar -C dist -czf KisntControl-linux-x86_64.tar.gz KisntControl
+      - name: Archive (Windows)
+        if: runner.os == 'Windows'
+        run: Compress-Archive -Path dist/KisntControl -DestinationPath KisntControl-windows-x64.zip
+      - name: Archive (macOS)
+        if: runner.os == 'macOS'
+        run: ditto -c -k --keepParent "dist/Kisnt Control.app" KisntControl-macos.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KisntControl-${{ runner.os }}
+          path: KisntControl-*

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Kisnt Control
+Comment=Configure the Kisnt KN85 keyboard
+Exec=KisntControl
+Terminal=false
+Categories=Settings;HardwareSettings;Utility;
+Keywords=keyboard;rgb;macro;kisnt;kn85;

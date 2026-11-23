@@ -1,0 +1,6 @@
+# Kisnt KN85 (HFD / SONIX). The board borrows Apple's IDs 05ac:024f.
+# Gives the logged-in user access to the keyboard's HID interfaces so
+# Kisnt Control can configure it without root.
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="05ac", ATTRS{idProduct}=="024f", TAG+="uaccess"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", ATTRS{idProduct}=="8006", TAG+="uaccess"
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0c45", ATTRS{idProduct}=="fefe", TAG+="uaccess"

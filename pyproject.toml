@@ -1,0 +1,28 @@
+[project]
+name = "kisnt-control"
+version = "0.1.0"
+description = "Open-source, cross-platform configurator for the Kisnt KN85 keyboard"
+readme = "README.md"
+authors = [
+    { name = "Takasur Azeem", email = "takasurazeem@gmail.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "hidapi>=0.15.0",
+    "numpy>=2.5.5",
+    "pyside6-addons>=6.8",
+    "pyside6-essentials>=6.8",
+]
+
+[project.scripts]
+kisnt-control = "kisnt_control:main"
+
+[build-system]
+requires = ["uv_build>=0.12.1,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pyinstaller>=6.22.3",
+    "pytest>=9.2.0",
+]
