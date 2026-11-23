@@ -222,6 +222,10 @@ class LivePage(QWidget):
                 self.ctx.toast("No audio input found", error=True)
                 return
             self.audio.start(dev)
+        if self.mode_group.checkedId() == 1 and self._grab_screen() is None:
+            self.ctx.toast("Screen sync can't capture this desktop. Wayland sessions block screen "
+                           "capture for apps; it works on X11, Windows and macOS.", error=True)
+            return
         self.running = True
         self.start_btn.setText("Stop")
         self.timer.start(int(1000 / self.fps.value()))
@@ -267,12 +271,24 @@ class LivePage(QWidget):
                 cols[k.index] = (int(r * 255), int(g * 255), int(b * 255))
         return cols
 
-    def _screen_colors(self):
+    @staticmethod
+    def _grab_screen():
+        """Downscaled screenshot, or None where the desktop forbids capture
+        (e.g. Wayland, where Qt's grabWindow returns an empty image)."""
         scr = QGuiApplication.primaryScreen()
-        cols = {}
         if not scr:
-            return cols
-        img = scr.grabWindow(0).toImage().scaled(32, 12, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+            return None
+        pm = scr.grabWindow(0)
+        if pm.isNull() or pm.width() < 2 or pm.height() < 2:
+            return None
+        img = pm.toImage().scaled(32, 12, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        return None if img.isNull() or img.width() != 32 or img.height() != 12 else img
+
+    def _screen_colors(self):
+        cols = {}
+        img = self._grab_screen()
+        if img is None:
+            return {k.index: (0, 0, 0) for k in KN85_KEYS}
         for k in KN85_KEYS:
             x = min(31, int((k.x + k.w / 2 - X0) / (X1 - X0) * 32))
             y = min(11, int((k.y + k.h / 2 - Y0) / (Y1 - Y0) * 12))

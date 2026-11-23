@@ -70,4 +70,6 @@ Actions workflow in `.github/workflows/build.yml` produce Windows, macOS and Lin
 uv run pytest
 ```
 
-Not affiliated with Kisnt or Shenzhen Youwei Technology.
+## License
+
+[MIT](LICENSE). Not affiliated with Kisnt or Shenzhen Youwei Technology.
