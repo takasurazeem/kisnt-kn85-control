@@ -4,6 +4,8 @@ An open-source, cross-platform (Linux · Windows · macOS) configurator for the 
 mechanical keyboard. Kisnt only ships a Windows driver, so this app re-implements everything that
 driver can control, based on its reverse-engineered protocol (see [PROTOCOL.md](PROTOCOL.md)).
 
+![Lighting effects](docs/screenshots/lighting.png)
+
 | Feature | USB cable | 2.4 GHz |
 |---|---|---|
 | 19 firmware lighting effects (colour, rainbow, brightness, speed, direction) | ✅ | ✅ |
@@ -25,6 +27,20 @@ macOS/Windows builds follow the same decoded protocol but have not been tested o
 Not included on purpose: firmware flashing (risk of bricking the board) and the LCD/TFT tools
 that only apply to models with a screen. Bluetooth mode cannot be configured; the firmware
 only accepts settings over USB or the receiver.
+
+## Screenshots
+
+| Per-key RGB | Key mapping |
+|---|---|
+| ![Per-key RGB](docs/screenshots/per-key-rgb.png) | ![Key mapping](docs/screenshots/key-mapping.png) |
+
+| Macros | Live effects |
+|---|---|
+| ![Macros](docs/screenshots/macros.png) | ![Live effects](docs/screenshots/live-effects.png) |
+
+| Settings |
+|---|
+| ![Settings](docs/screenshots/settings.png) |
 
 ## Run from source
 
