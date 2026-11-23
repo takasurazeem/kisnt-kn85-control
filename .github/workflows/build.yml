@@ -4,16 +4,27 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      ref:
+        description: "Tag, branch or commit to build (default: the selected branch)"
+        required: false
+        default: ""
 
 jobs:
   build:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, windows-latest, macos-latest]
+        include:
+          - { os: ubuntu-22.04, target: linux-x86_64 }
+          - { os: windows-latest, target: windows-x64 }
+          - { os: macos-latest, target: macos-arm64 }      # Apple Silicon
+          - { os: macos-15-intel, target: macos-x86_64 }   # Intel Macs
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.13"
@@ -26,14 +37,16 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           cp packaging/linux/* dist/KisntControl/
-          tar -C dist -czf KisntControl-linux-x86_64.tar.gz KisntControl
+          tar -C dist -czf KisntControl-${{ matrix.target }}.tar.gz KisntControl
       - name: Archive (Windows)
         if: runner.os == 'Windows'
-        run: Compress-Archive -Path dist/KisntControl -DestinationPath KisntControl-windows-x64.zip
+        run: Compress-Archive -Path dist/KisntControl -DestinationPath KisntControl-${{ matrix.target }}.zip
       - name: Archive (macOS)
         if: runner.os == 'macOS'
-        run: ditto -c -k --keepParent "dist/Kisnt Control.app" KisntControl-macos.zip
+        run: |
+          file "dist/Kisnt Control.app/Contents/MacOS/KisntControl"
+          ditto -c -k --keepParent "dist/Kisnt Control.app" KisntControl-${{ matrix.target }}.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: KisntControl-${{ runner.os }}
-          path: KisntControl-*
+          name: KisntControl-${{ matrix.target }}
+          path: KisntControl-${{ matrix.target }}.*
