@@ -106,13 +106,7 @@ class Keyboard:
     def set_config(self, cfg: P.Config) -> None:
         if self.wired:
             # The driver opens the config area with byte 2 = 1.
-            t: WiredTransport = self.t  # type: ignore[assignment]
-            rec = P.config_record(cfg)
-            with t.lock:
-                t.command(P.command(P.Wired.BEGIN))
-                t.command(P.command(P.Wired.CONFIG, count=1, b2=1))
-                t.data(rec)
-                t.command(P.command(P.Wired.END))
+            self.t.session(P.Wired.CONFIG, P.config_record(cfg), b2=1)
         else:
             self.t.write(P.wl_frame(P.Wireless.CONFIG, P.config_record(cfg, wireless=True)))
 

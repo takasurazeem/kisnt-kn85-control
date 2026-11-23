@@ -119,10 +119,11 @@ class WiredTransport(_Base):
             r = r[1:]
         return r
 
-    def command(self, pkt: bytes, ack: bool = True, delay: float | None = None) -> bytes | None:
+    def command(self, pkt: bytes, ack: bool = True, delay: float | None = None,
+                tries: int = 10) -> bytes | None:
         d = self.delay if delay is None else delay
         with self.lock:
-            for attempt in range(10):
+            for attempt in range(tries):
                 time.sleep(d)
                 self._set(pkt)
                 if not ack:
@@ -142,8 +143,11 @@ class WiredTransport(_Base):
         d = self.delay if delay is None else delay
         with self.lock:
             for pkt in P.pad_packets(payload):
-                self._set(pkt)
+                # Like the official driver: give the firmware time to finish
+                # handling the previous packet *before* sending the next one.
                 time.sleep(d)
+                self._set(pkt)
+            time.sleep(d)
 
     def poll(self, timeout_ms: int = 5) -> bytes | None:
         """Input reports on the vendor collection (key notifications)."""
@@ -174,20 +178,34 @@ class WiredTransport(_Base):
 
     # ---- sessions ------------------------------------------------------
     def session(self, area: int, payload: bytes, *, begin: int = P.Wired.BEGIN,
-                apply: bool = False, gap: float | None = None) -> None:
+                apply: bool = False, gap: float | None = None, b2: int = 0,
+                attempts: int = 3) -> None:
+        """Run a complete write session, retrying it as a whole if the
+        keyboard reports the transfer incomplete (END answered with 0xFF)."""
         packets = P.pad_packets(payload)
+        last: DeviceError | None = None
         with self.lock:
-            if begin is not None:
-                self.command(P.command(begin))
-            self.command(P.command(area, count=len(packets)))
-            if gap:
-                time.sleep(gap)
-            self.data(payload)
-            if gap:
-                time.sleep(gap)
-            self.command(P.command(P.Wired.END))
-            if apply:
-                self.command(P.command(P.Wired.APPLY), ack=False)
+            for _ in range(attempts):
+                try:
+                    if begin is not None:
+                        self.command(P.command(begin))
+                    self.command(P.command(area, count=len(packets), b2=b2))
+                    if gap:
+                        time.sleep(gap)
+                    self.data(payload)
+                    if gap:
+                        time.sleep(gap)
+                    # A lost data packet leaves END busy forever: don't spin
+                    # on it, restart the whole session instead.
+                    self.command(P.command(P.Wired.END), tries=3)
+                except DeviceError as e:
+                    last = e
+                    time.sleep(0.1)
+                    continue
+                if apply:
+                    self.command(P.command(P.Wired.APPLY), ack=False)
+                return
+        raise last or DeviceError("write session failed")
 
 
 class WirelessTransport(_Base):
