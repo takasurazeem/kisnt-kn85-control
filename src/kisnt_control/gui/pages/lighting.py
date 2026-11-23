@@ -6,16 +6,27 @@ import colorsys
 import math
 import time
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QGridLayout, QHBoxLayout, QPushButton,
+from PySide6.QtCore import QEvent, Qt, QTimer
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QGridLayout, QHBoxLayout, QPushButton,
                                QScrollArea, QVBoxLayout, QWidget)
 
 from ... import protocol as P
 from ...keys import KN85_KEYS
+from .. import qtkeys
 from ..keyboard_view import KeyboardView
 from ..widgets import Card, ColorPicker, LabeledSlider, Toggle, hint, page_header
 
 DIRECTIONS = {0: "→  Left to right", 1: "←  Right to left", 2: "↓  Top to bottom", 3: "↑  Bottom to top"}
+
+# Effects that only animate in response to key presses on the real keyboard.
+REACTIVE = {2, 3, 13, 14, 15}
+# Effects that twinkle randomly on their own.
+TWINKLE = {4, 5}
+
+_KEYS_BY_USAGE: dict[int, list[int]] = {}
+for _k in KN85_KEYS:
+    _KEYS_BY_USAGE.setdefault(_k.usage, []).append(_k.index)
+_KEY_POS = {k.index: (k.x + k.w / 2, k.y + k.h / 2) for k in KN85_KEYS}
 
 
 class LightingPage(QWidget):
@@ -41,7 +52,12 @@ class LightingPage(QWidget):
         self.preview.setEnabled(False)
         prev_card = Card("Preview")
         prev_card.add(self.preview)
+        self.react_hint = hint("This effect reacts to typing. Press keys while this window is focused "
+                               "to see it in the preview.")
+        prev_card.add(self.react_hint)
         root.addWidget(prev_card)
+        self._presses: dict[int, float] = {}
+        QApplication.instance().installEventFilter(self)
 
         # effect grid
         grid_card = Card("Effect")
@@ -163,12 +179,47 @@ class LightingPage(QWidget):
         self.ctx.run("Lighting effect", lambda kb: kb.set_effect(e), quiet=True)
 
     # -- animated preview -------------------------------------------------------
+    def eventFilter(self, obj, ev):  # noqa: N802
+        if (ev.type() == QEvent.KeyPress and self.isVisible() and not ev.isAutoRepeat()
+                and self.group.checkedId() in REACTIVE):
+            usage = qtkeys.usage_for_event(ev)
+            now = time.monotonic()
+            for idx in _KEYS_BY_USAGE.get(usage, []):
+                if now - self._presses.get(idx, 0) > 0.05:   # one event reaches several widgets
+                    self._presses[idx] = now
+        return False
+
+    def _reactive_level(self, mode: int, idx: int, now: float, speed: int) -> float:
+        """0..1 light level of a key for the key-press-driven effects."""
+        hold = 1.6 - speed * 0.22            # how long a reaction lasts
+        level = 0.0
+        if mode in (2, 3):                   # Single On / Single Off: only the pressed key
+            start = self._presses.get(idx)
+            if start is not None and now - start < hold:
+                level = 1 - (now - start) / hold
+            return level if mode == 2 else 1 - level
+        # Explode / Launch / Ripples: a ring travelling out from each press
+        x, y = _KEY_POS[idx]
+        for src, start in self._presses.items():
+            age = now - start
+            if age > hold * 1.5:
+                continue
+            sx, sy = _KEY_POS[src]
+            dist = math.hypot(x - sx, (y - sy) * (2.2 if mode == 14 else 1))
+            radius = age * (260 + speed * 60)
+            band = max(0.0, 1 - abs(dist - radius) / 40)
+            level = max(level, band * (1 - age / (hold * 1.5)))
+        return level
+
     def _tick_preview(self):
         if not self.isVisible():
             return
         e = self.effect()
-        t = time.monotonic() * (0.3 + e.speed * 0.25)
+        now = time.monotonic()
+        t = now * (0.3 + e.speed * 0.25)
         scale = (e.brightness / P.BRIGHTNESS_MAX) if e.mode else 0
+        self.react_hint.setVisible(e.mode in REACTIVE)
+        self._presses = {i: s for i, s in self._presses.items() if now - s < 3}
         cols = {}
         for k in KN85_KEYS:
             if e.mode == 0 or scale == 0:
@@ -185,8 +236,12 @@ class LightingPage(QWidget):
                 rgb = e.color
             if e.mode == 7:   # breath
                 f = 0.5 + 0.5 * math.sin(t * 2)
-            elif e.mode in (4, 5, 2, 3, 13, 15):  # sparkly / reactive
-                f = 0.35 + 0.65 * (0.5 + 0.5 * math.sin(t * 3 + k.index * 1.7))
+            elif e.mode in REACTIVE:
+                f = self._reactive_level(e.mode, k.index, now, e.speed)
+            elif e.mode in TWINKLE:
+                # independent, irregular sparkle per key
+                ph = k.index * 2.399
+                f = max(0.0, math.sin(t * (1.3 + (k.index % 7) * 0.21) + ph)) ** 6
             else:
                 f = 1.0
             cols[k.index] = tuple(int(c * scale * f) for c in rgb)
