@@ -117,6 +117,36 @@ Bluetooth mode the keyboard exposes the standard GATT Battery Service (`0x180F`)
 reads; the app takes the level from the OS (Windows device property
 `{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2`, BlueZ `Battery Percentage`, macOS `BatteryPercent`).
 
+### Why 2.4 GHz reports 0 (firmware analysis)
+
+Static analysis of the official firmware, v1.09 (2025-10-30, checksum `0x4C4A`). The updater
+`firmware/JX25176_…_HFD64KC200_V1.09_20251030_0x4C4A.exe` (a generic "HFD ISP Tool") carries it
+unencrypted as resource `RCDATA 4000`, a 64 KiB flash image. Other resources name the chip
+(`SN32F24xB`, `SN32F240B_32.hex`) and the IDs `05ac`/`024f`. A second image in the bundled ZIP
+(`SN32F290.hex`) belongs to another product (`0C45:7141`). Nothing was flashed or executed.
+
+- **Main MCU:** Sonix SN32F240B (Cortex-M0, 64 KB flash, 8 KB RAM, initial SP `0x20001B50`).
+  It handles USB, lighting and the matrix. A separate wireless chip (2.4 GHz + Bluetooth, not
+  identified) talks to it over **UART2** (`0x40012000`).
+- **The MCU does not measure the battery.** The ADC (`0x40026000`) is never referenced, and its
+  IRQ goes to the default handler. The wireless chip measures it, which is why Bluetooth's
+  Battery Service has a real value.
+- **2.4 GHz command dispatcher** at `0x4770`: copies the 32-byte frame to RAM, zeroes a reply
+  buffer, echoes `cmd len chunk`, then switches on `cmd`. `02` returns 28 bytes from flash
+  `0x9000` (device info, contains the USB IDs). `20` (status) stores **one byte from RAM
+  `0x200001BD`** in reply byte 3, then fills in the checksum.
+- **Only one writer of `0x200001BD`**, at `0x457C`, in the parser for messages *from* the
+  wireless chip (function at `0x415E`). Those messages are `type value checksum`, with
+  checksum = `type + value`. Type **`5C`** stores `value` as the battery level. Types `5A` and
+  `5B` carry other state (`5B` sub-codes `21 22 23 31 32 33`).
+- The MCU never requests a `5C` message, and the wired protocol never reads `0x200001BD`.
+  Nothing in this image reads a charging state.
+
+On a real KN85 the byte stays 0, even after Bluetooth use with the board kept powered through
+the mode switch (cable plugged in). So the wireless chip's firmware never sends `5C`. A fix
+needs a change to that chip's firmware. The SN32 firmware has no battery value of its own to
+report, and no PC-side command makes the wireless chip send one.
+
 ## Reset
 
 The driver has no reset command: "Reset" rewrites both keymaps with zeros, the default effect
