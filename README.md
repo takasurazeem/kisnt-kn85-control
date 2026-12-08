@@ -15,7 +15,8 @@ driver can control, based on its reverse-engineered protocol (see [PROTOCOL.md](
 | Windows-key / Alt+F4 / Alt+Tab lock, Fn momentary/toggle, sleep timer, debounce | ✅ | ✅ |
 | Live effects: music visualiser, screen sync, rainbow wave (streamed from the PC) | ✅ ~36 fps | music only |
 | "Open website / program" keys (handled by the app while it runs) | ✅* | ✅ |
-| Battery level, sleep/wake status | – | ✅ |
+| Sleep/wake status | – | ✅ |
+| Battery level (read while the keyboard is in Bluetooth mode) | – | – (Bluetooth only) |
 | Reset / factory reset, profile import/export | ✅ | ✅ |
 
 \* The wired path for host-action notifications is not yet confirmed on hardware.

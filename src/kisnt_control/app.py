@@ -309,18 +309,30 @@ class MainWindow(QMainWindow):
     def _on_busy(self, busy: bool):
         self.busy.setVisible(busy)
 
-    def _on_battery(self, pct: int, charging: bool):
-        if pct < 0:
-            # USB cable: powered and charging, but the level cannot be read.
+    def _on_battery(self, pct: int, charging: bool, source: str):
+        if source == "none":
             self.batt.hide()
-            self.batt_note.setText("On USB power · charging<br>"
-                                   "Battery level is only reported over 2.4 GHz")
+            self.batt_note.hide()
+            return
+        if source == "bluetooth" and not self.worker.is_connected:
+            # Not configurable over Bluetooth, but the OS reports the battery level.
+            self.status_sub.setText("Connected over Bluetooth · settings need the cable "
+                                    "or the 2.4 GHz receiver")
+        if pct < 0:
+            self.batt.hide()
+            if source == "wired":
+                self.batt_note.setText("On USB power · charging<br>"
+                                       "Battery level is only reported over Bluetooth")
+            else:
+                self.batt_note.setText("Battery level is not reported over 2.4 GHz<br>"
+                                       "Switch the keyboard to Bluetooth to see it")
             self.batt_note.show()
             return
         self.batt_note.hide()
         col = theme.OK if charging else theme.DANGER if pct <= 20 else theme.ACCENT
         self.batt.setStyleSheet(f"QProgressBar::chunk {{ background: {col}; border-radius: 5px; }}")
-        self.batt.setFormat("Charging · %p%" if charging else "Battery %p%")
+        label = "Charging · %p%" if charging else "Battery %p%"
+        self.batt.setFormat(label + (" · Bluetooth" if source == "bluetooth" else ""))
         self.batt.setValue(pct)
         self.batt.show()
 

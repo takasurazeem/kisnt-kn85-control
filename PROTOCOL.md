@@ -104,10 +104,18 @@ The receiver replies with the same first three bytes. Payloads are the wired one
 | `10` / `12` | keymap base / Fn |
 | `14` | per-key table (after `05` with mode `0x80`) |
 | `1F` | wake |
-| `20 01` | status → reply byte 3 = battery % |
+| `20 01` | status; byte 3 was meant to be battery %, but on a real KN85 (and in the official driver's own traffic) it is always 0 |
 
 Notifications from the receiver: `05 A6 FF 01` keyboard online, `05 A6 FE 02` asleep,
-`05 xx id` host action key pressed.
+`05 xx id` host action key pressed. On Windows these arrive on the vendor collection of
+interface 2 (MI_02, usage page `0xFFFF`), not on MI_03.
+
+## Battery
+
+The 2.4 GHz status query above returns 0, and the wired protocol has no battery query. In
+Bluetooth mode the keyboard exposes the standard GATT Battery Service (`0x180F`), which the OS
+reads; the app takes the level from the OS (Windows device property
+`{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2`, BlueZ `Battery Percentage`, macOS `BatteryPercent`).
 
 ## Reset
 

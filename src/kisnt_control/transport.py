@@ -25,6 +25,9 @@ ALT_IDS = [(0x05AC, 0x024F), (0x0C45, 0x8006), (0x0C45, 0xFEFE)]  # per the driv
 
 WIRED_PAGE = 0xFF13
 DONGLE_PAGE, DONGLE_USAGE = 0xFF60, 0x61
+# The receiver sends "keyboard online / asleep" and host-key notifications on a
+# separate vendor collection of interface 2 (MI_02, page 0xFFFF), not on MI_03.
+NOTIFY_PAGE, NOTIFY_IFACE = 0xFFFF, 2
 
 
 class DeviceError(RuntimeError):
@@ -38,10 +41,25 @@ class Found:
     product: str
     vid: int
     pid: int
+    notify_path: bytes | None = None    # receiver only: where notifications arrive
 
     @property
     def label(self) -> str:
         return "USB cable" if self.kind == "wired" else "2.4 GHz receiver"
+
+
+def _notify_path(infos: list[dict]) -> bytes | None:
+    """The receiver's notification collection, if the backend exposes it."""
+    for d in infos:
+        if d.get("usage_page", 0) == NOTIFY_PAGE and "Receiver" in (d.get("product_string") or ""):
+            return d["path"]
+    if sys.platform.startswith("linux"):
+        # hidraw has one node per interface and reports only its first usage page.
+        for d in infos:
+            if (d.get("interface_number", -1) == NOTIFY_IFACE
+                    and "Receiver" in (d.get("product_string") or "")):
+                return d["path"]
+    return None
 
 
 def find_devices() -> list[Found]:
@@ -52,6 +70,7 @@ def find_devices() -> list[Found]:
             infos = _hid.enumerate(vid, pid)
         except Exception:  # pragma: no cover - backend specific
             continue
+        notify = _notify_path(infos)
         for d in infos:
             page, usage, path = d.get("usage_page", 0), d.get("usage", 0), d["path"]
             product = d.get("product_string") or ""
@@ -70,7 +89,8 @@ def find_devices() -> list[Found]:
                     kind = "wired"
             if kind and path not in seen:
                 seen.add(path)
-                found.append(Found(kind, path, product, vid, pid))
+                found.append(Found(kind, path, product, vid, pid,
+                                   notify if kind == "wireless" else None))
     found.sort(key=lambda f: 0 if f.kind == "wired" else 1)
     return found
 
@@ -213,6 +233,27 @@ class WirelessTransport(_Base):
 
     kind = "wireless"
 
+    def __init__(self, found: Found):
+        super().__init__(found)
+        self.notify = None
+        if found.notify_path:
+            try:
+                n = _hid.device()
+                n.open_path(found.notify_path)
+                n.set_nonblocking(True)
+                self.notify = n
+            except Exception:  # pragma: no cover - hardware; fall back to MI_03 only
+                self.notify = None
+
+    def close(self) -> None:
+        super().close()
+        if self.notify is not None:
+            try:
+                self.notify.close()
+            except Exception:
+                pass
+            self.notify = None
+
     def write(self, frame: bytes, want_reply: bool = True, timeout_ms: int = 20) -> bytes | None:
         with self.lock:
             n = self.dev.write(b"\x00" + frame)
@@ -239,6 +280,10 @@ class WirelessTransport(_Base):
                 time.sleep(gap)
 
     def poll(self, timeout_ms: int = 10) -> bytes | None:
+        if self.notify is not None:
+            r = self.notify.read(64)        # non-blocking
+            if r:
+                return bytes(r)
         with self.lock:
             r = self.dev.read(P.WL_REPORT + 1, timeout_ms)
         if not r:

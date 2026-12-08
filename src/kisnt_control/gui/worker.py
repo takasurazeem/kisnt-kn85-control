@@ -10,6 +10,7 @@ from typing import Callable
 
 from PySide6.QtCore import QObject, QThread, Signal
 
+from .. import bt_battery
 from ..device import Keyboard
 from ..transport import DeviceError, find_devices
 
@@ -21,7 +22,8 @@ class DeviceWorker(QObject):
     disconnected = Signal()
     jobFinished = Signal(str, bool, str)  # name, ok, message
     busyChanged = Signal(bool)
-    battery = Signal(int, bool)           # percent (-1 = unknown), charging
+    # percent (-1 = unknown), charging, source: "wired" | "wireless" | "bluetooth" | "none"
+    battery = Signal(int, bool, str)
     hostEvent = Signal(int)               # custom-function key id
     keyboardAwake = Signal(bool)
 
@@ -35,6 +37,7 @@ class DeviceWorker(QObject):
         self._kb: Keyboard | None = None
         self._stop = False
         self._prefer: str | None = None
+        self._last_battery: tuple[int, bool, str] | None = None
         self.thread = QThread()
         self.moveToThread(self.thread)
         self.thread.started.connect(self._run)
@@ -72,6 +75,7 @@ class DeviceWorker(QObject):
 
     # -- thread body ---------------------------------------------------------
     def _drop(self) -> None:
+        self._last_battery = None
         kb, self._kb = self._kb, None
         if kb:
             try:
@@ -94,6 +98,7 @@ class DeviceWorker(QObject):
         except DeviceError:
             self._kb = None
             return
+        self._last_battery = None
         self.connected.emit(self._kb.found.kind, self._kb.connection)
 
     def _still_present(self) -> bool:
@@ -103,6 +108,25 @@ class DeviceWorker(QObject):
             return any(d.path == self._kb.found.path for d in find_devices())
         except Exception:
             return True
+
+    def _emit_battery(self) -> None:
+        """Ask the keyboard over the cable or receiver. Neither reports a level, so also look
+        for it on Bluetooth: the receiver can stay plugged in while the board is in BT mode."""
+        try:
+            pct, charging, source = None, False, "none"
+            if self._kb is not None:
+                pct, charging = self._kb.power_status()
+                source = "wired" if self._kb.wired else "wireless"
+            if pct is None:
+                bt = bt_battery.read()
+                if bt is not None:
+                    pct, source = bt, "bluetooth"
+            reading = (-1 if pct is None else pct, charging, source)
+        except Exception:
+            return
+        if reading != self._last_battery:
+            self._last_battery = reading
+            self.battery.emit(*reading)
 
     def _run(self) -> None:
         last_scan = 0.0
@@ -118,17 +142,12 @@ class DeviceWorker(QObject):
                     self._drop()
 
             # housekeeping: battery and key notifications
+            if self._kb is not batt_kb:           # connection changed: read right away
+                batt_kb, last_batt = self._kb, 0.0
+            if now - last_batt > self.BATTERY_INTERVAL:
+                last_batt = now
+                self._emit_battery()
             if self._kb is not None:
-                if self._kb is not batt_kb:       # new connection: read right away
-                    batt_kb, last_batt = self._kb, 0.0
-                if now - last_batt > self.BATTERY_INTERVAL:
-                    last_batt = now
-                    try:
-                        pct, charging = self._kb.power_status()
-                        if pct is not None or charging:
-                            self.battery.emit(-1 if pct is None else pct, charging)
-                    except Exception:
-                        pass
                 try:
                     ev = self._kb.poll_event()
                     if ev:
