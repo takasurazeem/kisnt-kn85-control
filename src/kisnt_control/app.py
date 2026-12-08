@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 import sys
+from dataclasses import asdict, replace
 
 from PySide6.QtCore import QEasingCurve, QPropertyAnimation, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QIcon, QPixmap, QPainter, QColor
@@ -143,6 +144,11 @@ class MainWindow(QMainWindow):
         self.batt.setFixedHeight(16)
         self.batt.hide()
         cl.addWidget(self.batt)
+        self.batt_note = QLabel()
+        self.batt_note.setObjectName("Hint")
+        self.batt_note.setWordWrap(True)
+        self.batt_note.hide()
+        cl.addWidget(self.batt_note)
         self.busy = QProgressBar()
         self.busy.setRange(0, 0)
         self.busy.setFixedHeight(4)
@@ -222,6 +228,39 @@ class MainWindow(QMainWindow):
         prof.macros = keep_macros
         self.replace_profile(prof, push=False)
 
+    def power_saver(self, on: bool) -> None:
+        """Lowest power: LEDs off and sleep after 1 minute. ``on=False`` restores the backup."""
+        p = self.profile
+        live = self.pages[4]
+        if on:
+            if getattr(live, "running", False):
+                live.stop()
+            if p.power_backup is None:
+                p.power_backup = {
+                    "effect": asdict(p.effect),
+                    "lighting_mode": p.lighting_mode,
+                    "sleep": p.config.sleep,
+                }
+            p.effect = replace(p.effect, mode=0)
+            p.lighting_mode = "effect"
+            p.config = replace(p.config, sleep=P.POWER_SAVER_SLEEP)
+        else:
+            b = p.power_backup or {}
+            if "effect" in b:
+                e = dict(b["effect"])
+                e["color"] = tuple(e.get("color", (255, 0, 0)))
+                p.effect = P.Effect(**e)
+            p.lighting_mode = b.get("lighting_mode", p.lighting_mode)
+            p.config = replace(p.config, sleep=int(b.get("sleep", p.config.sleep)))
+            p.power_backup = None
+        cfg = p.config
+        self.replace_profile(p, push=False)
+        self.run("Settings", lambda kb: kb.set_config(cfg), quiet=True)
+        self.restore_lighting()
+        if self.worker.is_connected:
+            self.toast("Lowest power applied: lights off, sleep after 1 minute" if on
+                       else "Previous lighting and sleep timer restored")
+
     def replace_profile(self, prof: Profile, push: bool = True) -> None:
         self.profile = prof
         self.save()
@@ -251,11 +290,13 @@ class MainWindow(QMainWindow):
         if not ok:
             self.status_sub.setText("Plug in the cable or the 2.4 GHz receiver")
             self.batt.hide()
+            self.batt_note.hide()
 
     def _on_connected(self, kind: str, label: str):
         self._set_status(True, label)
         self.status_sub.setText("Ready" if kind == "wired" else "Ready · wake the keyboard if it sleeps")
-        self.batt.setVisible(kind == "wireless")
+        self.batt.hide()          # shown once the first reading arrives
+        self.batt_note.hide()
         for p in self.pages:
             p.refresh()
 
@@ -268,7 +309,18 @@ class MainWindow(QMainWindow):
     def _on_busy(self, busy: bool):
         self.busy.setVisible(busy)
 
-    def _on_battery(self, pct: int):
+    def _on_battery(self, pct: int, charging: bool):
+        if pct < 0:
+            # USB cable: powered and charging, but the level cannot be read.
+            self.batt.hide()
+            self.batt_note.setText("On USB power · charging<br>"
+                                   "Battery level is only reported over 2.4 GHz")
+            self.batt_note.show()
+            return
+        self.batt_note.hide()
+        col = theme.OK if charging else theme.DANGER if pct <= 20 else theme.ACCENT
+        self.batt.setStyleSheet(f"QProgressBar::chunk {{ background: {col}; border-radius: 5px; }}")
+        self.batt.setFormat("Charging · %p%" if charging else "Battery %p%")
         self.batt.setValue(pct)
         self.batt.show()
 

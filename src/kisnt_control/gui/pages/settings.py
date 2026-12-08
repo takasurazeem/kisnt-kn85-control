@@ -120,6 +120,29 @@ class SettingsPage(QWidget):
         row2.addWidget(prof, 1)
         root.addLayout(row2)
 
+        power = Card("Optimization")
+        saving = ctx.profile.power_backup is not None
+        prow2 = QHBoxLayout()
+        self.power_btn = QPushButton("Restore previous lighting" if saving else "Lowest power")
+        self.power_btn.setObjectName("" if saving else "Primary")
+        self.power_btn.setToolTip("Turn every LED off and put the keyboard to sleep after 1 minute idle"
+                                  if not saving else "Bring back the lighting and sleep timer you had before")
+        self.power_btn.clicked.connect(lambda: ctx.power_saver(not saving))
+        prow2.addWidget(self.power_btn)
+        prow2.addStretch(1)
+        power.add(prow2)
+        if saving:
+            power.add(hint("Lowest power is on: lights are off and the keyboard sleeps after 1 minute "
+                           "idle. Choosing a lighting effect or sleep timer yourself also works."))
+        else:
+            power.add(hint("Turns all lighting off (effects, per-key colours and live effects) and sets the "
+                           "keyboard to sleep after 1 minute idle, the shortest timer it supports. "
+                           "Your current lighting is remembered so you can restore it."))
+        self.never_warn = power.add(hint("⚠ Sleep is set to Never: on 2.4 GHz the keyboard stays awake "
+                                         "and lit all night, which drains the battery quickly."))
+        self.never_warn.setVisible(c.sleep == 0)
+        root.addWidget(power)
+
         danger = Card("Reset")
         drow = QHBoxLayout()
         reset = QPushButton("Reset keyboard")
@@ -154,6 +177,7 @@ class SettingsPage(QWidget):
 
     def _changed(self, *_):
         cfg = self.config()
+        self.never_warn.setVisible(cfg.sleep == 0)
         self.ctx.profile.config = cfg
         self.ctx.save()
         self.ctx.run("Settings", lambda kb: kb.set_config(cfg), quiet=True)

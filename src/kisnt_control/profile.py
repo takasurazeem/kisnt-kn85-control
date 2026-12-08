@@ -41,6 +41,8 @@ class Profile:
     macros: list[P.Macro] = field(default_factory=list)
     config: P.Config = field(default_factory=P.Config)
     host_actions: dict[int, HostAction] = field(default_factory=dict)
+    # Lighting and sleep timer from before "Lowest power" was applied, so it can be undone.
+    power_backup: dict | None = None
 
     # -- (de)serialisation ------------------------------------------------
     def to_json(self) -> dict:
@@ -59,6 +61,7 @@ class Profile:
             "macros": [asdict(m) for m in self.macros],
             "config": asdict(self.config),
             "host_actions": {str(k): asdict(v) for k, v in self.host_actions.items()},
+            "power_backup": self.power_backup,
         }
 
     @classmethod
@@ -80,6 +83,8 @@ class Profile:
         if "config" in d:
             p.config = P.Config(**d["config"])
         p.host_actions = {int(k): HostAction(**v) for k, v in d.get("host_actions", {}).items()}
+        backup = d.get("power_backup")
+        p.power_backup = backup if isinstance(backup, dict) else None
         return p
 
     def save(self, path: Path | None = None) -> Path:

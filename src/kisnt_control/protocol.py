@@ -194,6 +194,7 @@ def realtime_frame(colors: dict[int, RGB], slots: Sequence[int]) -> bytes:
 # ---------------------------------------------------------------------------
 
 SLEEP_OPTIONS = ["Never", "1 minute", "5 minutes", "30 minutes"]
+POWER_SAVER_SLEEP = 1           # "1 minute", the shortest timer the firmware offers
 
 
 @dataclass

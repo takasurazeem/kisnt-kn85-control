@@ -120,6 +120,13 @@ class Keyboard:
             return min(100, r[3])
         return None
 
+    def power_status(self) -> tuple[int | None, bool]:
+        """(battery %, charging). Over the cable the board is powered and charging, but the
+        wired protocol has no battery query, so the level is unknown (None)."""
+        if self.wired:
+            return (None, True)
+        return (self.battery(), False)
+
     def poll_event(self) -> tuple[str, int] | None:
         """Notifications: ('online'|'sleep'|'host', id)."""
         r = self.t.poll(5 if self.wired else 10)

@@ -21,9 +21,11 @@ class DeviceWorker(QObject):
     disconnected = Signal()
     jobFinished = Signal(str, bool, str)  # name, ok, message
     busyChanged = Signal(bool)
-    battery = Signal(int)
+    battery = Signal(int, bool)           # percent (-1 = unknown), charging
     hostEvent = Signal(int)               # custom-function key id
     keyboardAwake = Signal(bool)
+
+    BATTERY_INTERVAL = 10.0               # seconds between battery reads
 
     def __init__(self):
         super().__init__()
@@ -105,6 +107,7 @@ class DeviceWorker(QObject):
     def _run(self) -> None:
         last_scan = 0.0
         last_batt = 0.0
+        batt_kb = None
         while not self._stop:
             now = time.monotonic()
             if now - last_scan > 1.5:
@@ -114,14 +117,16 @@ class DeviceWorker(QObject):
                 elif not self._still_present():
                     self._drop()
 
-            # housekeeping: battery (2.4 GHz) and key notifications
+            # housekeeping: battery and key notifications
             if self._kb is not None:
-                if not self._kb.wired and now - last_batt > 15:
+                if self._kb is not batt_kb:       # new connection: read right away
+                    batt_kb, last_batt = self._kb, 0.0
+                if now - last_batt > self.BATTERY_INTERVAL:
                     last_batt = now
                     try:
-                        b = self._kb.battery()
-                        if b is not None:
-                            self.battery.emit(b)
+                        pct, charging = self._kb.power_status()
+                        if pct is not None or charging:
+                            self.battery.emit(-1 if pct is None else pct, charging)
                     except Exception:
                         pass
                 try:
@@ -132,6 +137,8 @@ class DeviceWorker(QObject):
                             self.hostEvent.emit(val)
                         else:
                             self.keyboardAwake.emit(kind == "online")
+                            if kind == "online":
+                                last_batt = 0.0   # read the battery right after waking
                 except Exception:
                     pass
 
